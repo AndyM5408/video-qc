@@ -69,8 +69,8 @@ These are the short-form defaults used in Andy's studio. Every threshold is a `Q
 | `decode` | `ffmpeg -v error -xerror -i FILE -f null -` exits 0 and writes no error text | 60s timeout | ERROR |
 | `container` | MP4 container, H.264 video, AAC audio, `moov` before `mdat` | required | FAIL |
 | `dimensions` | Picture size | 1080×1920 | FAIL |
-| `duration` | Container duration | 3–60 s | FAIL |
-| `fps` | `r_frame_rate` inside 24–60 and within 0.5 of `avg_frame_rate` | constant | FAIL |
+| `duration` | Container duration | 3–60 s | FAIL if parsed and outside the range; ERROR if missing |
+| `fps` | `r_frame_rate` inside 24–60 and within 0.5 of `avg_frame_rate` | constant | FAIL if parsed and outside the range; ERROR if missing |
 | `sample_rate` | Audio sample rate | 48000 Hz | FAIL |
 | `loudness` | EBU R128 integrated loudness and true peak | −16 to −12 LUFS, true peak ≤ −1 dBTP | FAIL |
 | `silence` | `silencedetect` gaps | no gap longer than 1.5 s at −50 dB | FAIL |
@@ -78,6 +78,8 @@ These are the short-form defaults used in Andy's studio. Every threshold is a `Q
 | `captions` | ASS coverage, only when a captions path is set | ≥ 90% of duration | FAIL |
 
 Picture, duration, fps, codecs, loudness, silence, black-frame, sample-rate, and caption thresholds are all configurable. Silence can be turned off with `silence_enabled=False`.
+
+A duration or frame rate that was parsed and then fell outside its range is FAIL, including a real `0`. If `ffprobe` exits 0 but duration or either frame-rate field is missing or cannot be parsed, that check is ERROR. It is not scored as `0.0`. Caption coverage is ERROR in that same case, because coverage needs a duration.
 
 ### Decode is ERROR, not FAIL
 

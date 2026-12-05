@@ -305,37 +305,58 @@ def _run_builtin(path: Path, config: QCConfig) -> list[dict[str, Any]]:
             )
         )
 
-        duration = probe["duration_s"] or 0.0
-        duration_ok = config.min_duration_s <= duration <= config.max_duration_s
-        checks.append(
-            check_result(
-                "duration",
-                "Duration",
-                passed=duration_ok,
-                measured=round(duration, 2),
-                rule=rules["duration"],
-                detail=None
-                if duration_ok
-                else (
-                    f"Duration {duration:.2f}s outside "
-                    f"[{config.min_duration_s}, {config.max_duration_s}]"
-                ),
+        duration = probe["duration_s"]
+        if duration is None:
+            # A successful probe with no duration is not a measured 0 seconds.
+            checks.append(
+                probe_error_check(
+                    "duration",
+                    "Duration",
+                    rules["duration"],
+                    "probe_error: duration missing or unparsable",
+                )
             )
-        )
+        else:
+            duration_ok = config.min_duration_s <= duration <= config.max_duration_s
+            checks.append(
+                check_result(
+                    "duration",
+                    "Duration",
+                    passed=duration_ok,
+                    measured=round(duration, 2),
+                    rule=rules["duration"],
+                    detail=None
+                    if duration_ok
+                    else (
+                        f"Duration {duration:.2f}s outside "
+                        f"[{config.min_duration_s}, {config.max_duration_s}]"
+                    ),
+                )
+            )
 
-        r_fps = probe["r_fps"] or 0.0
-        avg_fps = probe["avg_fps"] or 0.0
-        fps_ok = config.fps_min <= r_fps <= config.fps_max and abs(r_fps - avg_fps) <= config.fps_delta
-        checks.append(
-            check_result(
-                "fps",
-                "Frame rate",
-                passed=fps_ok,
-                measured={"r_fps": r_fps, "avg_fps": avg_fps},
-                rule=rules["fps"],
-                detail=None if fps_ok else f"Frame rate outside {config.fps_min:g}..{config.fps_max:g} or variable",
+        r_fps = probe["r_fps"]
+        avg_fps = probe["avg_fps"]
+        if r_fps is None or avg_fps is None:
+            checks.append(
+                probe_error_check(
+                    "fps",
+                    "Frame rate",
+                    rules["fps"],
+                    "probe_error: frame rate missing or unparsable",
+                )
             )
-        )
+        else:
+            fps_ok = config.fps_min <= r_fps <= config.fps_max and abs(r_fps - avg_fps) <= config.fps_delta
+            checks.append(
+                check_result(
+                    "fps",
+                    "Frame rate",
+                    passed=fps_ok,
+                    measured={"r_fps": r_fps, "avg_fps": avg_fps},
+                    rule=rules["fps"],
+                    detail=None if fps_ok else f"Frame rate outside {config.fps_min:g}..{config.fps_max:g} or variable",
+                )
+            )
 
         rate = probe.get("sample_rate")
         if not _has_audio(probe):
@@ -461,8 +482,17 @@ def _run_builtin(path: Path, config: QCConfig) -> list[dict[str, Any]]:
                     ffprobe_detail or FFMPEG_REQUIRED,
                 )
             )
+        elif probe["duration_s"] is None:
+            checks.append(
+                probe_error_check(
+                    "captions",
+                    "Caption coverage",
+                    rules["captions"],
+                    "probe_error: duration missing or unparsable",
+                )
+            )
         else:
-            duration = probe["duration_s"] or 0.0
+            duration = probe["duration_s"]
             ratio, count = subtitle_coverage_ratio(config.captions, duration)
             captions_ok = config.captions.is_file() and ratio >= config.captions_min_coverage
             minimum = int(round(config.captions_min_coverage * 100))

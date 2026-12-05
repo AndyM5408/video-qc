@@ -378,6 +378,47 @@ def test_duration_and_fps_boundaries(monkeypatch, tmp_path: Path):
     assert by_id(run(r_frame_rate="30/1", avg_frame_rate="294/10"), "fps")["outcome"] == "FAIL"
 
 
+def test_missing_or_unparsable_duration_and_fps_are_error(monkeypatch, tmp_path: Path):
+    missing = ScriptedProbes(
+        ffprobe_stdout=probe_json(omit_duration=True, r_frame_rate=None, avg_frame_rate=None),
+    )
+    path = install(monkeypatch, missing, tmp_path)
+    report = check(path, QCConfig.short(captions=CAPTIONS))
+    duration = by_id(report, "duration")
+    fps = by_id(report, "fps")
+    assert duration["outcome"] == "ERROR"
+    assert duration["passed"] is False
+    assert duration["measured"] is None
+    assert duration["detail"] == "probe_error: duration missing or unparsable"
+    assert "outside" not in duration["detail"]
+    assert fps["outcome"] == "ERROR"
+    assert fps["measured"] is None
+    assert fps["detail"] == "probe_error: frame rate missing or unparsable"
+    assert by_id(report, "captions")["outcome"] == "ERROR"
+    assert by_id(report, "sample_rate")["outcome"] == "PASS"
+    assert report.outcome == "ERROR"
+    assert report.passed is False
+
+    garbled = ScriptedProbes(
+        ffprobe_stdout=probe_json(r_frame_rate="nope", avg_frame_rate="0/0"),
+    )
+    report = check(install(monkeypatch, garbled, tmp_path))
+    assert by_id(report, "fps")["outcome"] == "ERROR"
+    assert by_id(report, "fps")["measured"] is None
+    assert by_id(report, "duration")["outcome"] == "PASS"
+
+    zero = ScriptedProbes(
+        ffprobe_stdout=probe_json(duration="0", r_frame_rate="0/1", avg_frame_rate="0/1"),
+    )
+    report = check(install(monkeypatch, zero, tmp_path))
+    assert by_id(report, "duration")["outcome"] == "FAIL"
+    assert by_id(report, "duration")["measured"] == 0.0
+    assert "outside" in by_id(report, "duration")["detail"]
+    fps = by_id(report, "fps")
+    assert fps["outcome"] == "FAIL"
+    assert fps["measured"] == {"r_fps": 0.0, "avg_fps": 0.0}
+
+
 def test_landscape_profile_and_mdat_first_container(monkeypatch, tmp_path: Path):
     script = ScriptedProbes(
         ffprobe_stdout=probe_json(width=1920, height=1080, duration="120.0"),
