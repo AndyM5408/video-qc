@@ -8,6 +8,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+import support
 from support import QUIET_SUMMARY, ScriptedProbes, install, video_qc_exe
 from video_qc.cli import main
 from video_qc.probe import ProbeResult
@@ -157,3 +158,38 @@ def test_module_and_console_script_missing_file(tmp_path: Path):
     help_run = subprocess.run([exe, "--help"], capture_output=True, text=True, check=False)
     assert help_run.returncode == 0
     assert "check" in help_run.stdout
+
+
+def test_video_qc_exe_stays_in_the_venv_when_python_is_a_symlink(monkeypatch, tmp_path: Path):
+    """Debian venvs symlink bin/python at the system interpreter.
+
+    Resolving that symlink would search /usr/bin and miss the console script
+    when the venv bin directory is not on PATH.
+    """
+    venv = tmp_path / "venv"
+    venv_bin = venv / "bin"
+    system_bin = tmp_path / "usr" / "bin"
+    venv_bin.mkdir(parents=True)
+    system_bin.mkdir(parents=True)
+    system_python = system_bin / "python3"
+    system_python.write_text("", encoding="utf-8")
+    interpreter = venv_bin / "python"
+    interpreter.symlink_to(system_python)
+    script = venv_bin / "video-qc"
+    script.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    script.chmod(0o755)
+
+    def which(name: str, path: str | None = None) -> str | None:
+        if name != "video-qc" or path is None:
+            return None
+        for directory in path.split(os.pathsep):
+            candidate = Path(directory) / name
+            if candidate.is_file() and os.access(candidate, os.X_OK):
+                return str(candidate)
+        return None
+
+    monkeypatch.setattr(support.shutil, "which", which)
+    monkeypatch.setattr(support.sys, "executable", str(interpreter))
+    monkeypatch.setattr(support.sys, "prefix", str(venv))
+    assert Path(interpreter).resolve().parent == system_bin
+    assert video_qc_exe() == str(script)

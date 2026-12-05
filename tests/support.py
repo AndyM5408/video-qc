@@ -175,19 +175,26 @@ def install(monkeypatch, script: ScriptedProbes, directory: Path, *, faststart: 
 def video_qc_exe() -> str:
     """Return the installed ``video-qc`` console script.
 
-    ``pip install --user`` puts the script in a user bin directory that is
-    not always on ``PATH``. The test still executes that file.
+    ``PATH`` is searched first. The interpreter's own bin directory is next,
+    without resolving symlinks: on Debian a venv ``python`` points at the
+    system interpreter, and ``Path.resolve()`` would look next to that binary
+    instead of in the venv. ``sys.prefix / bin`` is the same venv directory.
     """
     found = shutil.which("video-qc")
     if found:
         return found
-    candidates = [
-        Path(sys.executable).resolve().parent / "video-qc",
-        Path.home() / ".local" / "bin" / "video-qc",
-    ]
-    for candidate in candidates:
-        if candidate.is_file() and os.access(candidate, os.X_OK):
-            return str(candidate)
+    bin_dirs: list[str] = []
+    for directory in (
+        Path(sys.executable).parent,
+        Path(sys.prefix) / "bin",
+        Path.home() / ".local" / "bin",
+    ):
+        text = str(directory)
+        if text not in bin_dirs:
+            bin_dirs.append(text)
+    found = shutil.which("video-qc", path=os.pathsep.join(bin_dirs))
+    if found:
+        return found
     raise AssertionError("video-qc entry point is not installed; pip install -e .")
 
 
